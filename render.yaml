@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: contract-pdf-mcp
+    runtime: docker
+    plan: standard
+    numInstances: 1
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    disk:
+      name: contract-pdf-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: PDF_SERVICE_KEY
+        generateValue: true
+      - key: PDF_WORKERS
+        value: "1"
+      - key: PDF_UPLOAD_HOURS
+        value: "0"
+      - key: PDF_CACHE_HOURS
+        value: "168"
+      - key: PDF_VISION_SAMPLING
+        value: "0"

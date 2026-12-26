@@ -1,0 +1,17 @@
+*.pdf
+*.PDF
+uploads/
+state/
+*.db*
+*.sqlite*
+*.json
+*.jsonl
+*.part
+*.log
+.env*
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+
+*.zip

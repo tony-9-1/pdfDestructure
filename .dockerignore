@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!requirements.txt
+!setup_models.py
+!audit.py
+!extraction.py
+!jobs.py
+!parser_child.py
+!scan.py
+!server.py
+!storage.py
+!web.py
+!start.sh
