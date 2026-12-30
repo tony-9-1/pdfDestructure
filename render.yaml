@@ -2,14 +2,9 @@ services:
   - type: web
     name: contract-pdf-mcp
     runtime: docker
-    plan: standard
-    numInstances: 1
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
-    disk:
-      name: contract-pdf-data
-      mountPath: /data
-      sizeGB: 5
     envVars:
       - key: PDF_SERVICE_KEY
         generateValue: true

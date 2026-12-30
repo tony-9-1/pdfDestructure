@@ -1,16 +1,16 @@
 # Deploy the PDF service on Render
 
-This configuration runs one paid Docker web service with a 5 GB persistent disk, one Uvicorn process and one background worker. The disk stores private uploads and per-tenant SQLite databases. It supports one instance. Review the price before creating the Blueprint. The app does not provision resources by itself.
+The Blueprint runs one Free Docker web service. The queue runs inside that service. Uploads, cached results and job progress live on the temporary filesystem under /data and can disappear on spin-down, restart or redeploy. Save needed results in your web app and re-upload the source if the job is lost.
 
 ## Deployment
 
-1. Extract the Render ZIP and commit its contents, including the dotfiles, to the root of a private Git repository. Keep Dockerfile and render.yaml at the root. Do not commit local PDFs, exports, databases or secrets. Ignore rules do not remove files already tracked.
-2. In Render, create a new Blueprint from that repository. Review the Standard plan and disk. Apply to deploy. The build uses Python 3.12 and uv, installs OCR models and checks their hashes. The health path is /healthz. Check that GET https://YOUR-SERVICE.onrender.com/healthz returns {"status":"ok"}.
+1. Use the latest main branch with Dockerfile and render.yaml at the repository root.
+2. In Render, create a new Blueprint from that repository. Check that the preview lists one Free web service and no disk. Apply to deploy. The build uses Python 3.12 and uv, installs OCR models and checks their hashes. The health path is /healthz. Check that GET https://YOUR-SERVICE.onrender.com/healthz returns {"status":"ok"}.
 3. Copy the generated PDF_SERVICE_KEY into the secret settings of your web app backend. Set PDF_SERVICE_URL there to the HTTPS base URL without /mcp. Never put this key in frontend code. Use the default Render hostname. For a custom domain, set PDF_HOST on the service to that exact hostname without the scheme or path.
 4. Authenticate users in your backend. Assign each account an opaque stable ID such as a lowercase UUID. Set X-Tenant-ID yourself, overriding any incoming value. Only lowercase letters, digits, underscores and hyphens up to 80 characters are accepted. The service trusts the backend. Possession of the shared key permits selecting any tenant. Never supply these headers to an LLM. Configure upload quotas and rate limits in the backend.
-5. Test with a synthetic PDF before handling customer files. Confirm deletion and audit requirements. The application has no automatic source deletion by default. Use DELETE after processing or set PDF_UPLOAD_HOURS to a positive retention time. PDF_CACHE_HOURS defaults to 168. The disk is finite. Monitor it and account for provider backups separately.
+5. Test with a synthetic PDF before handling customer files. Confirm deletion and audit requirements. The application has no automatic source deletion by default. Use DELETE after processing or set PDF_UPLOAD_HOURS to a positive retention time. PDF_CACHE_HOURS defaults to 168. These settings do not guarantee persistence.
 
-Render references: [Blueprint specification](https://render.com/docs/blueprint-spec), [persistent disks](https://render.com/docs/disks), [web services](https://render.com/docs/web-services).
+Render references: [Blueprint specification](https://render.com/docs/blueprint-spec), [Free service limits](https://render.com/docs/free), [web services](https://render.com/docs/web-services).
 
 ## Backend requests
 
@@ -34,4 +34,4 @@ The Python backend_example.py uses httpx. Call extract(Path("sample.pdf"), tenan
 
 ## Local verification
 
-Install dependencies and models as in README.md. Run python test_http.py for a temporary loopback test of authentication, queue processing, retrieval, MCP isolation and deletion. To test the container, build the image from this directory, then run it with PDF_SERVICE_KEY supplied and a private volume mounted at /data. Bind port 10000 to 127.0.0.1 for local testing. The public health endpoint reports process liveness only.
+Install dependencies and models as in README.md. Run python test_http.py for a temporary loopback test of authentication, queue processing, retrieval, MCP isolation and deletion. To test the container, build the image from this directory, then run it with PDF_SERVICE_KEY supplied. Bind port 10000 to 127.0.0.1 for local testing. The public health endpoint reports process liveness only.
