@@ -190,3 +190,110 @@ class Production(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             storage.batch(self.name, 1, 1, False)
+
+    def test_shared_cache_delete(self):
+        other = self.path.with_name("copy.pdf")
+        other.write_bytes(self.path.read_bytes())
+        original = storage.batch(self.name, 1, 1, False)
+        self.assertEqual(storage.batch(other.name, 1, 1, False)["cacheHits"], 1)
+        jobs.delete(self.name)
+        self.assertEqual(storage.batch(other.name, 1, 1, False)["cacheHits"], 1)
+        jobs.delete(other.name)
+        self.assertIsNone(storage.cached(original["documentHash"], 1))
+
+    def test_signed_values_and_grouping(self):
+        import audit
+
+        body = {
+            "blocks": [
+                {"type": "text", "text": "Refund: -$35, change: −1.5%, cap: ₹1,00,000."}
+            ]
+        }
+        values = ["$-35.00", "-1.50%", "₹100000"]
+        self.assertEqual(audit.compare_visual(body, values)["state"], "values_match")
+        values[0] = "$35"
+        self.assertEqual(audit.compare_visual(body, values)["state"], "discrepancy")
+        self.assertEqual(audit.occurrence_count("$35, -$35, $350 and $35.50", "$35"), 1)
+        self.assertFalse(audit.contains_exact("−1.5%", "1.5%"))
+
+    def test_reference_at_line_start(self):
+        import audit
+
+        self.path.unlink()
+        create(
+            self.path,
+            ["Section 7 applies to all transfers. See Section 3.", "Section 3: Fees"],
+        )
+        storage.batch(self.name, 1, 2, False)
+        self.assertEqual(
+            [
+                ref["reference"]
+                for ref in audit.audit(self.name, [], set())["unresolvedReferences"]
+            ],
+            ["Section 7"],
+        )
+
+    def test_cli_and_invalid_input(self):
+        import json, sys
+
+        def cli(*args):
+            return subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("export_pdf.py")), *args],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+
+        target = self.path.parent / "out.json"
+        self.assertEqual(
+            cli(self.name, "--format", "json", "-o", str(target)).returncode, 0
+        )
+        self.assertNotEqual(cli(self.name, "-o", str(target)).returncode, 0)
+        pages = json.loads(target.read_text())
+        self.assertEqual(
+            [json.loads(row) for row in cli(self.name).stdout.splitlines()], pages
+        )
+        self.assertEqual(len(pages), 2)
+        self.path.write_bytes(b"%PDF-1.5\nnot a document")
+        with self.assertRaises(ValueError):
+            storage.batch(self.name, 1, 1, False)
+
+    def test_out_of_range_and_locked(self):
+        for start, limit in [(0, 1), (1, 26), (1, 0), (3, 1)]:
+            with self.assertRaises(ValueError):
+                storage.batch(self.name, start, limit, False)
+        with pdf.open(self.path) as d:
+            d.save(
+                self.path.with_name("locked.pdf"),
+                encryption=pdf.PDF_ENCRYPT_AES_256,
+                user_pw="sample",
+                owner_pw="example",
+            )
+        with self.assertRaises(ValueError):
+            storage.batch("locked.pdf", 1, 1, False)
+
+    def test_exhausted_page_does_not_hide_good_pages(self):
+        job = jobs.submit(self.name)
+        jobs.step()
+        digest = jobs.status(job)["documentHash"]
+        with patch.object(jobs, "page", side_effect=TimeoutError):
+            for _ in range(3):
+                with storage.db(True) as c:
+                    c.execute("UPDATE jobs SET ready=0")
+                jobs.step()
+        self.assertEqual(jobs.status(job)["state"], "partial")
+        self.assertIsNotNone(storage.cached(digest, 1))
+        self.assertIsNone(jobs.failed_page(self.name, digest, 1))
+        self.assertEqual(
+            jobs.failed_page(self.name, digest, 2)[1]["error"], "retries_exhausted"
+        )
+        self.assertIsNone(storage.cached(digest, 2))
+        jobs.submit(self.name)
+        self.assertIsNone(jobs.failed_page(self.name, digest, 2))
+
+    def test_rate_range(self):
+        import audit
+
+        body = {"blocks": [{"type": "text", "text": "Rate: 10%-15%. Fee: $20 - $40."}]}
+        comparison = audit.compare_visual(body, ["10%", "15%", "$20", "$40"])
+        self.assertEqual(comparison["state"], "values_match")

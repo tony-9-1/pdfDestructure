@@ -109,6 +109,69 @@ async def test():
                                 assert result.isError == (tenant == "bob"), result
                                 if tenant == "alice":
                                     assert result.structuredContent["cacheHits"] == 3
+                                    params = dict(filename=name, page_no=1)
+
+                                    async def invoke(tool, **args):
+                                        response = await session.call_tool(tool, args)
+                                        assert not response.isError, tool
+                                        return response
+
+                                    digest = data["documentHash"]
+                                    for tool in (
+                                        "get_page_image",
+                                        "review_financial_page",
+                                    ):
+                                        reply = await invoke(tool, **params)
+                                        assert any(
+                                            x.type == "image" for x in reply.content
+                                        )
+                                    assert (
+                                        "$35"
+                                        in (
+                                            await invoke("get_page_text", **params)
+                                        ).structuredContent["text"]
+                                    )
+                                    assert (
+                                        await invoke(
+                                            "verify_citation", **params, quote="$35"
+                                        )
+                                    ).structuredContent["verified"]
+                                    comparison = await invoke(
+                                        "compare_page_amounts",
+                                        **params,
+                                        visible_values=["$35"],
+                                        document_hash=digest,
+                                    )
+                                    assert (
+                                        comparison.structuredContent["state"]
+                                        == "values_match"
+                                    )
+                                    review = await invoke(
+                                        "audit_contract",
+                                        filename=name,
+                                        document_hash=digest,
+                                    )
+                                    assert review.structuredContent["failedPages"] == [
+                                        2
+                                    ]
+                                    queued = await invoke(
+                                        "submit_extraction", filename=name
+                                    )
+                                    jid = queued.structuredContent["jobId"]
+                                    assert (
+                                        await invoke("extraction_status", job_id=jid)
+                                    ).structuredContent["documentHash"] == digest
+                                    prompt = await session.get_prompt(
+                                        "review_contract",
+                                        {"filename": name, "job_id": jid},
+                                    )
+                                    schema = await session.read_resource(
+                                        "contract://review/schema"
+                                    )
+                                    assert (
+                                        schema.contents[0].text
+                                        in prompt.messages[0].content.text
+                                    )
 
                 await asyncio.gather(check("alice"), check("bob"))
                 assert (await client.delete(url)).status_code == 200

@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import time
+import threading
 
 request_tenant = ContextVar("request_tenant", default=None)
 
@@ -139,7 +140,18 @@ def snapshot(name, expected=None):
         yield digest, data
 
 
+# Apply the same concurrency ceiling to queued pages and direct MCP calls.
+_parser_slots = threading.BoundedSemaphore(
+    max(1, min(8, int(os.getenv("PDF_WORKERS", "2"))))
+)
+
+
 def execute(data, mode, num, option):
+    with _parser_slots:
+        return _execute(data, mode, num, option)
+
+
+def _execute(data, mode, num, option):
     env = {
         k: v
         for k, v in os.environ.items()

@@ -154,7 +154,7 @@ def document(request):
         with storage.snapshot(name) as (digest, _):
             pages = []
             for n in range(start, start + limit):
-                entry = storage.cached(digest, n)
+                entry = storage.cached(digest, n) or jobs.failed_page(name, digest, n)
                 if not entry:
                     return error(
                         409,

@@ -26,9 +26,9 @@ curl --fail-with-body -X POST "$PDF_SERVICE_URL/documents" \
 
 - POST /documents takes raw PDF bytes up to 50 MiB. It returns HTTP 202 with filename and jobId. Save both under the authenticated account. The file header check is preliminary. Parsing happens asynchronously.
 - GET /jobs/{jobId} returns state, processedPages, pageCount, failedPages and coverageComplete. Poll until complete, partial or failed. Expose partial results with warnings. Do not claim a full review on missing or failed pages.
-- GET /documents/{filename}?start_page=1&limit=5 returns cached results. Follow nextPage until null. A 409 means a requested page is unavailable. After cache expiry use the submit_extraction MCP tool to queue processing again.
+- GET /documents/{filename}?start_page=1&limit=5 returns cached results. Follow nextPage until null. A partial job can include failed page records with error retries_exhausted. Show these gaps alongside the successful pages. A 409 means a requested page is unavailable. After cache expiry use the submit_extraction MCP tool to queue processing again.
 - POST /mcp is the Streamable HTTP endpoint for a compatible MCP client using the same two headers. Pass the generated filename to the tools. Upload through /documents first. The MCP methods include extraction, citation and financial checks. Contract interpretation requires a reviewing model in your app. Keep server-initiated sampling off in this stateless setup. Use the image returned by review_financial_page with an authorized vision model in your backend, then compare_page_amounts.
-- DELETE /documents/{filename} removes the source, associated job records and cached pages for matching content within that tenant. Keep any needed results according to your policy before deletion.
+- DELETE /documents/{filename} removes the source, associated job records and cached pages when the last registered copy in the tenant is removed. Keep any needed results according to your policy before deletion.
 
 The Python backend_example.py uses httpx. Call extract(Path("sample.pdf"), tenant="synthetic-test") in a background task. It polls synchronously and returns an incomplete flag. For long documents use the individual HTTP endpoints and persist the job ID immediately.
 

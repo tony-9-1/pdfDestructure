@@ -7,10 +7,12 @@ from decimal import Decimal
 import storage
 from extraction import sources
 
-NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?"
 UNIT = r"(?:USD|INR|CAD|GBP|EUR|AUD|[$£€₹])"
 MONEY = re.compile(
-    rf"(?<![\w.,])(?:(?P<unit>{UNIT})\s*(?P<n>{NUMBER})|(?P<m>{NUMBER})\s*(?P<suffix>{UNIT}|%))(?!\w|[.,]\d)",
+    rf"(?<![\w.,])(?P<sign>[+−-]\s*)?(?:"
+    rf"(?P<unit>{UNIT})\s*(?P<inner>[+−-]\s*)?(?P<n>{NUMBER})|"
+    rf"(?P<m>{NUMBER})\s*(?P<suffix>{UNIT}|%))(?!\w|[.,]\d)",
     re.I,
 )
 TERM = re.compile(
@@ -31,10 +33,22 @@ DURATION = re.compile(r"\b\d+\s+(?:business )?(?:days?|months?|years?)\b", re.I)
 
 
 def amounts(text):
+    previous_end = None
     for match in MONEY.finditer(text):
         unit = (match["unit"] or match["suffix"]).upper()
         number = Decimal((match["n"] or match["m"]).replace(",", ""))
-        yield (unit, number), match.group()
+        sign = match["sign"] or match["inner"] or ""
+        # A hyphen between two amounts is a range separator, not a debit.
+        separator = (
+            sign.strip() == "-"
+            and previous_end is not None
+            and not text[previous_end : match.start()].strip()
+        )
+        previous_end = match.end()
+        if not separator and sign.strip() in ("-", "−"):
+            number = number.copy_negate()
+        raw = match.group()[len(sign) :] if separator else match.group()
+        yield (unit, number), raw
 
 
 def compare_visual(page, observed):
@@ -68,10 +82,10 @@ def compare_visual(page, observed):
     }
 
 
-def contains_exact(source, quote):
+def occurrence_count(source, quote):
     # Avoid validating "$1" inside "$100", or "5%" inside "15%".
     if not quote.strip():
-        return False
+        return 0
     pattern = re.escape(quote)
     if quote[0].isalnum():
         pattern = r"(?<!\w)" + pattern
@@ -81,7 +95,17 @@ def contains_exact(source, quote):
         pattern += r"(?![.,]\d)"
     if quote[0].isdigit():
         pattern = r"(?<!\d[.,])" + pattern
-    return bool(re.search(pattern, source))
+    # A citation must not silently remove a financial sign or part of a value.
+    spans = [(m.start(), m.end()) for m in MONEY.finditer(source)]
+    return sum(
+        1
+        for match in re.finditer(pattern, source)
+        if not any(lo < match.start() < hi or lo < match.end() < hi for lo, hi in spans)
+    )
+
+
+def contains_exact(source, quote):
+    return occurrence_count(source, quote) > 0
 
 
 def inspect_page(page, terms, headings, refs):
@@ -95,14 +119,16 @@ def inspect_page(page, terms, headings, refs):
         for line in rows:
             anchor = dict(pageNo=page["pageNo"], blockIndex=index)
             header = HEADING.match(line)
-            if header and (header[1] or header[2][0].isdigit()):
+            # A leading reference such as "Section 7 applies" is not a definition.
+            heading = header and not re.match(
+                r"\s+(?:applies|governs|provides|requires|shall|of|states|is|will|does|must|may)\b",
+                line[header.end() :],
+                re.I,
+            )
+            if heading and (header[1] or header[2][0].isdigit()):
                 headings.add(((header[1] or "section").lower(), header[2].lower()))
             for ref in REFERENCE.finditer(line):
-                if ref.start() == len(line) - len(line.lstrip()) and not re.match(
-                    r"\s+(?:applies|governs|provides|requires|shall|of|states)\b",
-                    line[ref.end() :],
-                    re.I,
-                ):
+                if heading and ref.start() == len(line) - len(line.lstrip()):
                     continue
                 refs.append(
                     (

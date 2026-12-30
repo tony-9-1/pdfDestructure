@@ -54,7 +54,7 @@ SHA-256 covers the upload bytes. Cache keys also include page number, mode, extr
 
 For web use authenticate the user in the host and map them to a server-generated tenant ID. Precreate a private PDF_ROOT/tenant-id directory. Launch a separate server per tenant with PDF_TENANT fixed by the host. Never accept it from an LLM. Use distinct lowercase IDs on case-insensitive drives. An unset tenant is a single-user workspace. Everyone with access to that server can request any PDF in its directory. Do not share it across users. This is application-level separation. Use OS isolation, encrypted storage, access control, quotas, restricted networking and per-service resource controls before public deployment. Child limits are per operation and do not cap the whole deployment. Inputs are limited to 50 MiB and 2,000 pages.
 
-Operator-only commands run under the same tenant configuration. `python jobs.py delete "contract.pdf"` removes that upload, its jobs and cached pages for the same content in this tenant. Other copies, exports, external backups and model logs must be managed separately. The command requires the source file to exist. `python jobs.py sweep` runs the same expiration check as the five-minute worker sweep. Opt-in upload expiry is measured from registration by a snapshot operation such as submission or extraction, not from file modification time. It does not cover unregistered files. The host should register every upload at ingestion. Expiry can interrupt long jobs. State contains sensitive plaintext. Deletion is logical, not guaranteed media sanitization.
+Operator-only commands run under the same tenant configuration. `python jobs.py delete "contract.pdf"` removes that upload, its jobs and cached pages once the last registered copy of that content in the tenant is removed. Other copies, exports, external backups and model logs must be managed separately. The command requires the source file to exist. `python jobs.py sweep` runs the same expiration check as the five-minute worker sweep. Opt-in upload expiry is measured from registration by a snapshot operation such as submission or extraction, not from file modification time. It does not cover unregistered files. The host should register every upload at ingestion. Expiry can interrupt long jobs. State contains sensitive plaintext. Deletion is logical, not guaranteed media sanitization.
 
 ## Financial review
 
@@ -73,6 +73,7 @@ Orientation, deskew, ruled-grid detection and English OCR are best effort. quali
 python -m unittest test_scan test_production
 python test_server.py
 python test_vision.py
+python test_http.py
 ```
 
 The vision regression uses a simulated sampling client. No paid model or remote endpoint is required. check_uploads.py is an optional local test for trusted PDFs in a single-user workspace. It directly opens files for comparison.

@@ -54,6 +54,33 @@ def status(jid):
     )
 
 
+def failed_page(name, digest, num):
+    """Expose exhausted pages without caching transient errors as permanent results."""
+    with db() as c:
+        row = c.execute(
+            """SELECT state,total,failed FROM jobs WHERE name=? AND digest=? AND version=?
+               ORDER BY created DESC LIMIT 1""",
+            (name, digest, VERSION),
+        ).fetchone()
+    if row and row["state"] == "partial" and num in json.loads(row["failed"]):
+        return row["total"], dict(
+            pageNo=num,
+            status="failed",
+            extraction="unknown",
+            blocks=[],
+            error="retries_exhausted",
+            warnings=["manual_review_required"],
+            quality={
+                "score": 0,
+                "level": "failed",
+                "requiresReview": True,
+                "deductions": {"retries_exhausted": 100},
+            },
+            visualReviewBlocks=[],
+        )
+    return None
+
+
 def claim():
     now = time.time()
     with db(True) as c:
@@ -154,7 +181,12 @@ def delete(name, expected=None):
         filename(name).unlink()
         c.execute("DELETE FROM uploads WHERE name=?", (name,))
         c.execute("DELETE FROM jobs WHERE name=?", (name,))
-        c.execute("DELETE FROM pages WHERE digest=?", (digest,))
+        # Identical uploads in the same tenant share the content-addressed cache.
+        c.execute(
+            """DELETE FROM pages WHERE digest=? AND NOT EXISTS
+                     (SELECT 1 FROM uploads WHERE digest=?)""",
+            (digest, digest),
+        )
     log("deleted")
 
 

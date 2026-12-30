@@ -76,9 +76,16 @@ async def test_mixed():
             tools = {tool.name for tool in (await client.list_tools()).tools}
             assert len(tools) == 9 and all(name in message for name in tools)
             assert '"job_id": null' in message
-            for field in ("possibleContradictions", "unresolvedReferences",
-                          "citationChecks", "qualityReviewPages", "amountReviewPages",
-                          "unconfirmedExtracted", "imageOnly", "force_ocr_pages"):
+            for field in (
+                "possibleContradictions",
+                "unresolvedReferences",
+                "citationChecks",
+                "qualityReviewPages",
+                "amountReviewPages",
+                "unconfirmedExtracted",
+                "imageOnly",
+                "force_ocr_pages",
+            ):
                 assert field in message, field
             queued = await client.get_prompt(
                 "review_contract", {"filename": "sample.pdf", "job_id": "a" * 32}
@@ -107,6 +114,16 @@ async def test_mixed():
                 assert not result.isError, result.content
                 return result.structuredContent
 
+            args = dict(filename="sample.pdf", page_no=1)
+            text = await invoke("get_page_text", **args)
+            assert "$35" in text["text"]
+            match = await invoke("verify_citation", **args, quote="$35")
+            assert match["verified"] and match["matches"][0]["row"] == 1
+            for tool in ("get_page_image", "review_financial_page"):
+                result = await client.call_tool(tool, args)
+                assert not result.isError and any(
+                    x.type == "image" for x in result.content
+                )
             report = await invoke(
                 "audit_contract",
                 filename="sample.pdf",
