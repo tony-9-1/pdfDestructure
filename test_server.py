@@ -73,6 +73,18 @@ async def test_mixed():
             message = prompt.messages[0].content.text
             assert schema in message and '"filename": "sample.pdf"' in message
 
+            tools = {tool.name for tool in (await client.list_tools()).tools}
+            assert len(tools) == 9 and all(name in message for name in tools)
+            assert '"job_id": null' in message
+            for field in ("possibleContradictions", "unresolvedReferences",
+                          "citationChecks", "qualityReviewPages", "amountReviewPages",
+                          "unconfirmedExtracted", "imageOnly", "force_ocr_pages"):
+                assert field in message, field
+            queued = await client.get_prompt(
+                "review_contract", {"filename": "sample.pdf", "job_id": "a" * 32}
+            )
+            assert '"job_id": "' + "a" * 32 + '"' in queued.messages[0].content.text
+
             async def call(**kwargs):
                 return await client.call_tool("extract_pdf", kwargs)
 

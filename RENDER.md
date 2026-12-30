@@ -35,3 +35,16 @@ The Python backend_example.py uses httpx. Call extract(Path("sample.pdf"), tenan
 ## Local verification
 
 Install dependencies and models as in README.md. Run python test_http.py for a temporary loopback test of authentication, queue processing, retrieval, MCP isolation and deletion. To test the container, build the image from this directory, then run it with PDF_SERVICE_KEY supplied. Bind port 10000 to 127.0.0.1 for local testing. The public health endpoint reports process liveness only.
+
+## Request a contract review
+
+After POST /documents, poll the job until it reaches a terminal state. Use the returned filename and jobId in the same tenant's MCP session. Pass the prompt messages and tool definitions to the reviewing model.
+
+```python
+prompt = await session.get_prompt("review_contract", {
+    "filename": upload["filename"],
+    "job_id": upload["jobId"],
+})
+```
+
+The optional job_id reuses the upload job. Filename-only requests still work. The prompt does not start an LLM on Render. If temporary storage is lost, upload the original again and use the new identifiers.
